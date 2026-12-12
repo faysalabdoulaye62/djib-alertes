@@ -29,6 +29,11 @@ CREATE TABLE IF NOT EXISTS send_failures (
     last_try    TEXT
 );
 
+CREATE TABLE IF NOT EXISTS meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT
+);
+
 CREATE TABLE IF NOT EXISTS source_status (
     source                TEXT PRIMARY KEY,
     seeded                INTEGER NOT NULL DEFAULT 0,
@@ -44,6 +49,21 @@ CREATE TABLE IF NOT EXISTS source_status (
 
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat()
+
+
+# Devenir d'une offre vue (colonne seen.outcome)
+SEED, REJECTED, NOTIFIED, PAUSED, ABANDONED = "seed", "rejected", "notified", "paused", "abandoned"
+
+# Colonnes ajoutées après la 1re version : migration automatique des bases existantes.
+_MIGRATIONS = [
+    ("seen", "outcome", "ALTER TABLE seen ADD COLUMN outcome TEXT",
+     "UPDATE seen SET outcome = CASE WHEN notified = 1 THEN 'notified' ELSE 'seed' END"),
+    ("source_status", "failing_since", "ALTER TABLE source_status ADD COLUMN failing_since TEXT", None),
+]
 
 
 class Storage:
@@ -70,27 +90,54 @@ class Storage:
             self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        for table, column, alter, backfill in _MIGRATIONS:
+            cols = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if column not in cols:
+                self.conn.execute(alter)
+                if backfill:
+                    self.conn.execute(backfill)
         self.conn.commit()
+
+    # -- paramètres persistants (meta) --------------------------------------
+    def get_meta(self, key: str, default: str | None = None) -> str | None:
+        row = self.conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+        return row["value"] if row else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        with self.conn:
+            self.conn.execute(
+                "INSERT INTO meta (key, value) VALUES (?, ?)"
+                " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, str(value)))
+
+    @property
+    def paused(self) -> bool:
+        return self.get_meta("paused") == "1"
+
+    def set_paused(self, paused: bool) -> None:
+        self.set_meta("paused", "1" if paused else "0")
 
     # -- offres -------------------------------------------------------------
     def is_seen(self, uid: str) -> bool:
         row = self.conn.execute("SELECT 1 FROM seen WHERE uid = ?", (uid,)).fetchone()
         return row is not None
 
-    def mark_seen(self, offer: Offer, *, notified: bool = False) -> None:
-        self.mark_seen_many([offer], notified=notified)
+    def mark_seen(self, offer: Offer, *, notified: bool = False, outcome: str | None = None) -> None:
+        self.mark_seen_many([offer], notified=notified, outcome=outcome)
 
-    def mark_seen_many(self, offers: Iterable[Offer], *, notified: bool = False) -> None:
+    def mark_seen_many(self, offers: Iterable[Offer], *, notified: bool = False,
+                       outcome: str | None = None) -> None:
         now = _now()
+        outcome = outcome or (NOTIFIED if notified else REJECTED)
         with self.conn:
             for o in offers:
                 self.conn.execute(
-                    "INSERT OR IGNORE INTO seen (uid, source, category, title, url, first_seen, notified)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (o.uid, o.source, o.category, o.title, o.url, now, int(notified)),
+                    "INSERT OR IGNORE INTO seen (uid, source, category, title, url, first_seen, notified, outcome)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (o.uid, o.source, o.category, o.title, o.url, now, int(notified), outcome),
                 )
                 if notified:
-                    self.conn.execute("UPDATE seen SET notified = 1 WHERE uid = ?", (o.uid,))
+                    self.conn.execute("UPDATE seen SET notified = 1, outcome = ? WHERE uid = ?",
+                                      (NOTIFIED, o.uid))
                 self.conn.execute("DELETE FROM send_failures WHERE uid = ?", (o.uid,))
 
     def record_send_failure(self, uid: str, error: str) -> int:
@@ -142,7 +189,7 @@ class Storage:
         with self.conn:
             self._ensure_source(source)
             self.conn.execute(
-                "UPDATE source_status SET consecutive_failures = 0, alert_sent = 0,"
+                "UPDATE source_status SET consecutive_failures = 0, alert_sent = 0, failing_since = NULL,"
                 " last_success = ?, last_count = ? WHERE source = ?",
                 (_now(), count, source),
             )
@@ -154,8 +201,9 @@ class Storage:
             self._ensure_source(source)
             self.conn.execute(
                 "UPDATE source_status SET consecutive_failures = consecutive_failures + 1,"
+                " failing_since = COALESCE(failing_since, ?),"
                 " last_error = ?, last_failure = ? WHERE source = ?",
-                (error[:1000], _now(), source),
+                (_now(), error[:1000], _now(), source),
             )
         return self._status(source)["consecutive_failures"]
 
@@ -167,6 +215,29 @@ class Storage:
         with self.conn:
             self._ensure_source(source)
             self.conn.execute("UPDATE source_status SET alert_sent = 1 WHERE source = ?", (source,))
+
+    # -- statistiques (résumé quotidien, /stats, /recentes) -----------------
+    def count_outcomes(self, since: datetime | None = None) -> dict[str, int]:
+        """{outcome: nombre} pour les offres vues depuis `since` (ou depuis toujours)."""
+        q, args = "SELECT outcome, COUNT(*) AS n FROM seen", []
+        if since is not None:
+            q += " WHERE first_seen >= ?"
+            args.append(_iso(since))
+        return {r["outcome"] or SEED: r["n"] for r in self.conn.execute(q + " GROUP BY outcome", args)}
+
+    def notified_since(self, since: datetime) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM seen WHERE outcome = ? AND first_seen >= ? ORDER BY first_seen DESC, rowid DESC",
+            (NOTIFIED, _iso(since))).fetchall()
+
+    def recent_notified(self, limit: int = 10) -> list[sqlite3.Row]:
+        return self.conn.execute(
+            "SELECT * FROM seen WHERE outcome = ? ORDER BY first_seen DESC, rowid DESC LIMIT ?",
+            (NOTIFIED, limit)).fetchall()
+
+    def source_status(self, source: str) -> dict | None:
+        row = self._status(source)
+        return dict(row) if row else None
 
     def source_stats(self) -> list[dict]:
         rows = self.conn.execute(

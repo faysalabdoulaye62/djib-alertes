@@ -11,7 +11,7 @@ from .filters import CategoryFilter
 from .models import Offer
 from .notifier import TelegramNotifier, format_source_down, format_source_recovered
 from .sources.base import Source
-from .storage import Storage
+from .storage import ABANDONED, NOTIFIED, PAUSED, REJECTED, SEED, Storage
 
 log = logging.getLogger(__name__)
 
@@ -67,6 +67,7 @@ def run(
     preview: int = 0,
     ignore_seen: bool = False,
     today: date | None = None,
+    paused: bool = False,
 ) -> RunReport:
     """ignore_seen=True : toutes les offres sont traitées comme nouvelles
     (pas de seed). À n'utiliser qu'avec --dry-run, pour tester filtre et format."""
@@ -111,7 +112,7 @@ def run(
         if not ignore_seen and (seed or not storage.is_seeded(src.name)):
             # Seedée même si vide : sinon la 1re vraie offre serait « avalée » par le seed.
             # (Un parser qui ne reconnaît pas la page lève SourceParseError, il ne renvoie pas [].)
-            storage.mark_seen_many(unique)
+            storage.mark_seen_many(unique, outcome=SEED)
             storage.mark_seeded(src.name)
             res.seeded = True
             log.info("○ %s : %d offres extraites, enregistrées comme vues (seed, aucune notification)",
@@ -135,15 +136,19 @@ def run(
             else:
                 rejected.append(o)
                 log.debug("  · ignorée : %s — %s", o.title, reason)
-        storage.mark_seen_many(rejected)
+        storage.mark_seen_many(rejected, outcome=REJECTED)
         log.info("✓ %s : %d extraites, %d nouvelles, %d correspondent aux mots-clés",
                  src.label, res.extracted, res.new, res.matched)
 
     # 5. Notifications. Une offre n'est marquée « vue » que si son envoi a réussi :
     #    sinon elle est retentée au passage suivant, `send_attempts` fois au maximum.
-    if report.to_notify and not seed:
+    if report.to_notify and not seed and paused:
+        # /pause : on mémorise sans notifier, pour ne pas tout renvoyer à la reprise.
+        storage.mark_seen_many(report.to_notify, outcome=PAUSED)
+        log.info("⏸️ Notifications en pause : %d offre(s) mémorisée(s) sans envoi", len(report.to_notify))
+    elif report.to_notify and not seed:
         report.sent = notifier.send_offers(report.to_notify, labels, max_messages)
-        storage.mark_seen_many(report.sent, notified=True)
+        storage.mark_seen_many(report.sent, notified=True, outcome=NOTIFIED)
         sent_uids = {o.uid for o in report.sent}
         error = getattr(notifier, "last_error", "") or "échec d'envoi"
         for o in report.to_notify:
@@ -151,7 +156,7 @@ def run(
                 continue
             failures = storage.record_send_failure(o.uid, error)
             if failures >= send_attempts:
-                storage.mark_seen(o)
+                storage.mark_seen(o, outcome=ABANDONED)
                 report.abandoned.append(o)
                 log.error("Abandon de l'offre « %s » (%s) après %d échecs d'envoi : %s",
                           o.title, o.url, failures, error)

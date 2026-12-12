@@ -23,6 +23,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot.config import load_config, load_dotenv  # noqa: E402
 from bot import timeutil  # noqa: E402
+from bot.commands import CommandProcessor  # noqa: E402
+from bot.summary import build_summary, maybe_send_summary  # noqa: E402
 from bot.filters import build_filters  # noqa: E402
 from bot.logsafe import setup_logging  # noqa: E402
 from bot.notifier import TelegramError, TelegramNotifier, chat_ids_from_updates  # noqa: E402
@@ -44,6 +46,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--test-telegram", action="store_true", help="envoie un message de test et quitte")
     p.add_argument("--get-chat-id", action="store_true", help="affiche les chat_id vus par le bot et quitte")
     p.add_argument("--stats", action="store_true", help="affiche l'état des sources et quitte")
+    p.add_argument("--summary-now", action="store_true",
+                   help="envoie tout de suite le résumé quotidien (test), sans lancer les sources")
     p.add_argument("--preview", type=int, default=None, metavar="N",
                    help="affiche les N premières offres extraites par source (5 par défaut en --dry-run)")
     p.add_argument("--config", default=str(ROOT / "config.yaml"))
@@ -151,7 +155,17 @@ def main(argv: list[str] | None = None) -> int:
              ", ".join(s.name for s in sources))
 
     preview = args.preview if args.preview is not None else (5 if args.dry_run else 0)
+    watched = [(s.name, s.label) for s in sources]
+    # Commandes Telegram et résumé quotidien : seulement lors d'une exécution normale complète.
+    full_run = not (args.dry_run or args.seed or args.source)
     with Storage(args.db, readonly=args.dry_run) as storage:
+        if args.summary_now:
+            notifier.send(build_summary(storage, watched, timeutil.now()))
+            return 0
+        if full_run and notifier.configured:
+            commands = CommandProcessor(storage, notifier, config, watched)
+            commands.ensure_menu()
+            commands.process()
         report = run(
             sources,
             storage,
@@ -163,7 +177,10 @@ def main(argv: list[str] | None = None) -> int:
             send_attempts=int(settings["send_attempts"]),
             preview=preview,
             ignore_seen=args.all,
+            paused=storage.paused,
         )
+        if full_run:
+            maybe_send_summary(storage, notifier, watched, config)
 
     failed = [r for r in report.results if not r.ok]
     log.info("Terminé : %d offre(s) à notifier, %d envoyée(s)%s, %d source(s) en échec.",

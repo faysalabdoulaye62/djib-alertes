@@ -167,6 +167,7 @@ ciblées par vos critères LinkedIn) ne passent que par la liste `exclude`.
 | `python main.py --test-telegram` | envoie un message de test |
 | `python main.py --get-chat-id` | affiche les chat_id ayant écrit au bot |
 | `python main.py --stats` | état des sources (offres vues, échecs, dernier succès) |
+| `python main.py --summary-now` | envoie immédiatement le résumé quotidien (test) |
 | `python main.py -v` | logs détaillés (raison de chaque offre retenue ou ignorée) |
 
 ### Fonctionnement
@@ -212,7 +213,41 @@ ciblées par vos critères LinkedIn) ne passent que par la liste `exclude`.
 
 ---
 
-## 4. Structure
+## 4. Commandes Telegram et résumé quotidien
+
+Le bot n'a pas de serveur permanent : les messages que vous lui envoyez sont lus
+**à chaque exécution** (toutes les 30 min) via `getUpdates`. La réponse arrive
+donc au plus tard ~30 min après (ou tout de suite : Actions → Run workflow).
+
+| Commande | Effet |
+|---|---|
+| `/aide` | liste des commandes |
+| `/stats` | offres vues, notifiées, écartées (aujourd'hui / 7 jours / total) |
+| `/sources` | état de chaque source : dernier succès, échecs consécutifs, panne |
+| `/recentes` | les 10 dernières offres notifiées, avec leur lien |
+| `/motscles` | mots-clés actifs par catégorie (`(titre)` = cherché dans le titre seulement) |
+| `/pause` | suspend les notifications d'offres ; les offres sont quand même mémorisées (rien n'est renvoyé à la reprise) et le résumé quotidien continue (« ⏸️ en pause ») |
+| `/reprendre` | réactive les notifications |
+
+Les commandes apparaissent dans le menu du bot (déclarées via `setMyCommands`).
+Toute commande inconnue (ou tout texte) reçoit la réponse de `/aide`.
+
+**Sécurité** : le bot est public, n'importe qui peut lui écrire. Seuls les
+messages venant de `TELEGRAM_CHAT_ID` sont traités ; les autres sont ignorés
+sans réponse et sans que leur contenu soit journalisé. Le dernier `update_id`
+traité est mémorisé dans `seen.db` (jamais deux fois la même commande) et les
+commandes de plus de 24 h sont ignorées.
+
+**Résumé quotidien** (`daily_summary` dans `config.yaml`, 8 h par défaut) :
+à chaque exécution, si l'heure de Djibouti est ≥ 8 h et que le résumé du jour
+n'est pas encore parti, il est envoyé — un passage retardé ou sauté par GitHub
+ne fait que décaler l'envoi. Contenu : offres notifiées sur 24 h par catégorie
+(15 listées au maximum), offres écartées par le filtre, état des sources
+(✅ / ⚠️ en panne depuis…). Test immédiat : `python main.py --summary-now`.
+
+---
+
+## 5. Structure
 
 ```
 djib-alertes/
@@ -224,6 +259,10 @@ djib-alertes/
 │   ├── filters.py       # filtre mots-clés
 │   ├── notifier.py      # Telegram
 │   ├── runner.py        # orchestration d'une exécution
+│   ├── commands.py      # commandes Telegram (/aide, /stats, /pause...)
+│   ├── summary.py       # résumé quotidien
+│   ├── logsafe.py       # logs masqués + heure de Djibouti
+│   ├── timeutil.py      # fuseau UTC+3
 │   ├── config.py        # lecture config.yaml / .env
 │   └── sources/         # une source par fichier (+ base.py, registre)
 ├── tests/               # pytest (+ fixtures/ : pages réelles sauvegardées)
@@ -232,7 +271,7 @@ djib-alertes/
 
 ---
 
-## 5. Sources
+## 6. Sources
 
 État au 12/12/2026. Toutes respectent robots.txt (lecteur avec jokers `*`/`$`).
 
@@ -271,7 +310,7 @@ une panne → alerte ⚠️ après 3 échecs) au lieu de renvoyer 0 offre en sil
 
 ---
 
-## 6. Déploiement GitHub Actions
+## 7. Déploiement GitHub Actions
 
 Le workflow `.github/workflows/check.yml` lance `python main.py` toutes les
 30 minutes (GitHub peut décaler de quelques minutes) et à la demande.

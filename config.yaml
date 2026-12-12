@@ -94,6 +94,12 @@ sources:
   demo:
     enabled: false   # source fictive pour tester : python main.py --dry-run --source demo
 
+# Résumé quotidien sur Telegram, envoyé au 1er passage du bot après `hour`
+# (heure de Djibouti), une seule fois par jour.
+daily_summary:
+  enabled: true
+  hour: 8
+
 settings:
   max_messages_per_run: 20     # au-delà : un message récapitulatif groupé
   failure_alert_threshold: 3   # échecs consécutifs avant l'alerte « ⚠️ Source X en panne »
