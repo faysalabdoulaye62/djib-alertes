@@ -278,7 +278,6 @@ djib-alertes/
 | Source | Catégorie | Méthode | Détail |
 |---|---|---|---|
 | ReliefWeb (`reliefweb`) | emploi | HTML (API si `RELIEFWEB_APPNAME`) | `reliefweb.int/jobs?advanced-search=(C77)` ; l'API v2 exige un appname approuvé |
-| GoAfricaOnline (`goafricaonline`) | emploi | HTML | `goafricaonline.com/dj/emploi`, 1re page (30 offres) |
 | Michael Page Africa (`michaelpage`) | emploi | HTML | seules les offres situées à Djibouti sont gardées |
 | BCIMR (`bcimr`) | emploi | HTML | section « Offre d'emploi » de `bcimr.dj/actualites` |
 | LesOpportunités (`lesopportunites`) | emploi + appel d'offres | RSS | `lesopportunites.com/pays/djibouti/feed/`, type lu dans l'URL |
@@ -293,6 +292,7 @@ une panne → alerte ⚠️ après 3 échecs) au lieu de renvoyer 0 offre en sil
 
 | Source | Raison |
 |---|---|
+| GoAfricaOnline | **désactivée** (`enabled: false`) : bloquée depuis GitHub Actions (HTTP 403 sur les serveurs de GitHub), fonctionne seulement en local. Le code reste disponible : `python main.py --dry-run --source goafricaonline` |
 | UNjobs | robots.txt interdit tous les robots non listés (`User-agent: *` / `Disallow: /`) + challenge Cloudflare (403) |
 | UNGM | robots.txt et pages répondent 403 (accès automatisé refusé) |
 | PNUD Djibouti – Acquisitions | page d'information statique, sans liste d'avis ; les avis sont sur `procurement-notices.undp.org`, interdit par robots.txt (`Disallow: /`) |

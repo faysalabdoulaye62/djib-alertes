@@ -63,7 +63,8 @@ sources:
     iso3: dji        # Djibouti (mode API)
   # --- Offres d'emploi ---
   goafricaonline:
-    enabled: true    # HTML, goafricaonline.com/dj/emploi
+    enabled: false   # bloquée depuis GitHub Actions (403), fonctionne seulement en local
+                     # (test local : python main.py --dry-run --source goafricaonline)
   michaelpage:
     enabled: true    # HTML, seules les offres situées à Djibouti
   bcimr:
