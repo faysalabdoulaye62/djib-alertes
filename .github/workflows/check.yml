@@ -9,6 +9,10 @@ on:
         description: "Simulation : n'envoie rien et ne modifie pas la base"
         type: boolean
         default: false
+      test_telegram:
+        description: "Envoyer aussi un message de test Telegram (vérifie les secrets)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write                 # pour commiter data/seen.db
@@ -34,6 +38,13 @@ jobs:
 
       - name: Installer les dépendances
         run: pip install -r requirements.txt
+
+      - name: Message de test Telegram
+        if: ${{ inputs.test_telegram }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python main.py --test-telegram
 
       - name: Lancer le bot
         env:

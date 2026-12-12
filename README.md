@@ -313,7 +313,8 @@ la marge de 35 jours couvre largement une panne passagère.
   Djibouti » → cliquer une exécution → job `check` → étape « Lancer le bot »
   pour lire le log (sources, offres trouvées, envois).
 - **Lancer manuellement** : Actions → « Veille emploi Djibouti » → bouton
-  **Run workflow** (cochez « Simulation » pour un essai sans envoi).
+  **Run workflow** (cochez « Simulation » pour un essai sans envoi, ou
+  « message de test Telegram » pour vérifier les secrets).
 - **Mettre en pause** : Actions → « Veille emploi Djibouti » → menu **⋯** en
   haut à droite → **Disable workflow**. Pour reprendre : même menu → **Enable
   workflow**. (Une source précise : `enabled: false` dans `config.yaml`.)
