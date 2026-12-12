@@ -1,0 +1,5 @@
+# La base SQLite est un fichier binaire : pas de diff ni de conversion de fins de ligne
+*.db binary
+# Fins de ligne Unix pour les scripts exécutés par GitHub Actions
+*.yml text eol=lf
+*.py text eol=lf

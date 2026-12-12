@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# SQLite : data/seen.db EST versionné (persistance GitHub Actions),
+# mais pas les fichiers temporaires
+data/*.db-journal
+data/*.db-wal
+data/*.db-shm
+
+# Éditeurs / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

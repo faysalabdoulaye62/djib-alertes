@@ -1,0 +1,102 @@
+# Configuration de djib-alertes
+#
+# Filtre : une offre est notifiée si son titre (ou résumé) contient au moins un
+# mot-clé de sa catégorie et aucun mot de `exclude`.
+#  - insensible à la casse et aux accents (« données » = « donnees » = « DONNÉES ») ;
+#  - mots entiers : « port » ne trouve pas « rapport » ni « transport » ;
+#  - pluriel en -s/-x accepté (« développeur » trouve « développeurs ») ;
+#  - un SIGLE en majuscules (2 à 5 lettres : IT, BI, CCNA) respecte la casse,
+#    pour que « IT » ne déclenche pas sur le mot anglais « it ».
+#  - joker en fin de mot-clé : « enseign* » trouve enseignant, enseignante,
+#    enseignement... (toujours en début de mot : pas « renseignement ») ;
+#  - `{keyword: banque, title_only: true}` : mot-clé cherché dans le titre seulement ;
+#  - `match_all: true` : tout recevoir pour la catégorie, sans filtre.
+
+categories:
+  emploi:
+    enabled: true
+    match_all: false
+    keywords:
+      - enseign*
+      - informati*
+      - développeu*        # développeur, développeuse (pas « développement »)
+      - statisti*
+      - analys*
+      - formateur
+      - formatrice
+      - TIC
+      - data
+      - données
+      - data scientist
+      - data analyst
+      - developer
+      - IT
+      - système d'information
+      - base de données
+      - BI
+      - intelligence artificielle
+      - réseau
+      - CCNA
+      - vacataire
+      - maître de conférences
+      # cherchés dans le TITRE seulement (trop de mentions secondaires dans les résumés)
+      - {keyword: banque, title_only: true}
+      - {keyword: bancaire, title_only: true}
+      - {keyword: port, title_only: true}
+      - {keyword: logisti*, title_only: true}
+    exclude: [OIIPC]
+  appel_offres:
+    enabled: true
+    match_all: false
+    keywords: [informatique, logiciel, application, site web, site internet,
+               digitalisation, numérique, système d'information, base de données,
+               formation, équipement informatique, données, data]
+    exclude: []
+
+# Sources : une entrée par site (fichier bot/sources/<nom>.py).
+# Une source ajoutée ici est « seedée » automatiquement à sa première exécution
+# (ses offres existantes sont enregistrées sans notification).
+sources:
+  reliefweb:
+    enabled: true    # API si RELIEFWEB_APPNAME est défini (appname approuvé), sinon page HTML
+    country_id: 77   # Djibouti (mode HTML)
+    iso3: dji        # Djibouti (mode API)
+  # --- Offres d'emploi ---
+  goafricaonline:
+    enabled: true    # HTML, goafricaonline.com/dj/emploi
+  michaelpage:
+    enabled: true    # HTML, seules les offres situées à Djibouti
+  bcimr:
+    enabled: true    # HTML, section « Offre d'emploi » de bcimr.dj/actualites
+  lesopportunites:
+    enabled: true    # RSS par pays (recrutements -> emploi, appels d'offres -> appel_offres)
+  # --- Appels d'offres ---
+  worldbank:
+    enabled: true    # API JSON publique, hors « Contract Award »
+    rows: 50
+  isdb:
+    enabled: true    # HTML, avis non clos (loc=DJ)
+    loc: DJ
+  # --- Alertes e-mail (lecture seule de Gmail, voir README §2.4) ---
+  email_alerts:
+    enabled: false       # passer à true après avoir rempli GMAIL_ADDRESS / GMAIL_APP_PASSWORD
+    days: 7              # e-mails des 7 derniers jours
+    skip_keywords: true  # alertes déjà ciblées sur LinkedIn : seule la liste `exclude` s'applique
+    senders:
+      - from: jobalerts-noreply@linkedin.com
+        link_pattern: 'linkedin\.com/(?:comm/)?jobs/view/(\d+)'
+        url_template: 'https://www.linkedin.com/jobs/view/{id}/'
+        label: LinkedIn
+      - from: jobs-noreply@linkedin.com
+        link_pattern: 'linkedin\.com/(?:comm/)?jobs/view/(\d+)'
+        url_template: 'https://www.linkedin.com/jobs/view/{id}/'
+        label: LinkedIn
+  demo:
+    enabled: false   # source fictive pour tester : python main.py --dry-run --source demo
+
+settings:
+  max_messages_per_run: 20     # au-delà : un message récapitulatif groupé
+  failure_alert_threshold: 3   # échecs consécutifs avant l'alerte « ⚠️ Source X en panne »
+  send_attempts: 3             # échecs d'envoi Telegram d'une offre avant abandon
+
+schedule_note: "Exécuté toutes les 30 min par GitHub Actions"

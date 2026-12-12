@@ -1,0 +1,75 @@
+name: Veille emploi Djibouti
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"        # toutes les 30 min (GitHub peut décaler de quelques minutes)
+  workflow_dispatch:              # bouton « Run workflow » (lancement manuel)
+    inputs:
+      dry_run:
+        description: "Simulation : n'envoie rien et ne modifie pas la base"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write                 # pour commiter data/seen.db
+
+concurrency:                      # jamais deux exécutions en même temps
+  group: djib-alertes
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TZ: Africa/Djibouti         # heure de Djibouti (UTC+3) pour date/git ; le bot la force aussi lui-même
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt
+
+      - name: Lancer le bot
+        env:
+          # Secrets (Settings > Secrets and variables > Actions). Jamais dans le code.
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Optionnels : absents = source email_alerts ignorée sans erreur
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          RELIEFWEB_APPNAME: ${{ secrets.RELIEFWEB_APPNAME }}
+        run: python main.py ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      - name: Sauvegarder la base (et maintenance anti-désactivation)
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Anti-désactivation : GitHub coupe les workflows planifiés d'un dépôt
+          # public après 60 jours sans activité. Si le dernier commit date de
+          # 25 jours ou plus, on met à jour data/keepalive.txt (au pire ~1 commit/mois).
+          days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          if [ "$days" -ge 25 ]; then
+            echo "Dernière activité il y a $days jours : commit de maintenance."
+            echo "Dernière maintenance : $(date '+%d/%m/%Y %H:%M') (heure de Djibouti)" > data/keepalive.txt
+            git add data/keepalive.txt
+          fi
+
+          git add data/seen.db
+          if git diff --cached --quiet; then
+            echo "Aucun changement à commiter."
+            exit 0
+          fi
+          git commit -q -m "Mise à jour des offres vues — $(date '+%d/%m/%Y %H:%M') (Djibouti) [skip ci]"
+          for i in 1 2 3; do
+            git pull -q --rebase && git push -q && exit 0
+            echo "Push refusé, nouvel essai ($i/3)…"; sleep 5
+          done
+          exit 1
